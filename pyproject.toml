@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "facetdb"
+version = "0.1.0"
+description = "Python binding for facetdb, an embedded index for faceted search"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+classifiers = [
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Topic :: Database :: Database Engines/Servers",
+]
+
+[project.urls]
+Homepage = "https://github.com/karlseguin/facetdb-python"
+
+[tool.setuptools]
+packages = ["facetdb"]
+
+# The libraries scripts/build-lib builds, for every platform: the wheel is
+# pure Python and loads the one it runs on.
+[tool.setuptools.package-data]
+facetdb = ["py.typed", "lib/*/libfacetdb.*"]

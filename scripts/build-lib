@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Builds libfacetdb's shared library from a facetdb checkout (default:
+# ../facetdb) for each supported platform, into
+# facetdb/lib/<system>-<machine>/. Needs zig and llvm-objcopy.
+#
+#   scripts/build-lib [path/to/facetdb] [-Doptimize=...]
+#
+# PLATFORMS="linux-x86_64" builds only those.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+SRC=${1:-$ROOT/../facetdb}
+SRC=$(cd "$SRC" && pwd)
+shift || true
+OPTIMIZE=${*:--Doptimize=fast}
+
+# python's <platform.system()>-<platform.machine()>, zig target, library
+ALL=(
+	"linux-x86_64 x86_64-linux-gnu libfacetdb.so"
+	"linux-aarch64 aarch64-linux-gnu libfacetdb.so"
+	"darwin-x86_64 x86_64-macos libfacetdb.dylib"
+	"darwin-arm64 aarch64-macos libfacetdb.dylib"
+)
+
+for p in "${ALL[@]}"; do
+	read -r dir target lib <<<"$p"
+	if [ -n "${PLATFORMS:-}" ] && [[ " $PLATFORMS " != *" $dir "* ]]; then
+		continue
+	fi
+	echo "building $dir ($target)"
+	prefix=$(mktemp -d)
+	trap 'rm -rf "$prefix"' EXIT
+	(cd "$SRC" && zig build lib $OPTIMIZE -Dtarget="$target" --prefix "$prefix")
+	mkdir -p "$ROOT/facetdb/lib/$dir"
+	# -L: the install has versioned symlinks to the library
+	cp -L "$prefix/lib/$lib" "$ROOT/facetdb/lib/$dir/$lib"
+	if [[ $lib == *.so ]]; then
+		# Debug info is most of an ELF library. The symbol table stays, so
+		# profiles still name functions.
+		llvm-objcopy --strip-debug "$ROOT/facetdb/lib/$dir/$lib"
+	fi
+	rm -rf "$prefix"
+	trap - EXIT
+done
