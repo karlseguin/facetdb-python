@@ -77,7 +77,7 @@ class _Facet(Structure):
 
 class _Config(Structure):
     _fields_ = [
-        ("db_path", c_char_p),
+        ("db_path", _In),
         ("hierarchy_sep", c_uint8),
         ("sort_fields", POINTER(_In)),
         ("sort_fields_len", c_uint32),
@@ -672,8 +672,9 @@ def open(
     text_fields, text_fields_len = _strings(text_fields, "text_fields")
     text_categories, text_categories_len = _strings(text_categories, "text_categories")
     text_attributes, text_attributes_len = _strings(text_attributes, "text_attributes")
+    db_path = os.fsencode(path)
     config = _Config(
-        db_path=os.fsencode(path),
+        db_path=_In(len(db_path), db_path),
         hierarchy_sep=ord(hierarchy_sep) if hierarchy_sep else 0,
         sort_fields=sort_fields,
         sort_fields_len=sort_fields_len,

@@ -1,44 +1,77 @@
 #!/usr/bin/env bash
-# Builds libfacetdb's shared library from a facetdb checkout (default:
-# ../facetdb) for each supported platform, into
-# facetdb/lib/<system>-<machine>/. Needs zig and llvm-objcopy.
+# Puts libfacetdb's shared library for each supported platform into
+# facetdb/lib/<system>-<machine>/. By default it comes from the facetdb release
+# named in FACETDB_VERSION (needs curl). With --local it's built from a facetdb
+# checkout instead (default: ../facetdb; needs zig and llvm-objcopy).
 #
-#   scripts/build-lib [path/to/facetdb] [-Doptimize=...]
+#   scripts/build-lib
+#   scripts/build-lib --local [path/to/facetdb] [-Doptimize=...]
 #
 # PLATFORMS="linux-x86_64" builds only those.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SRC=${1:-$ROOT/../facetdb}
-SRC=$(cd "$SRC" && pwd)
-shift || true
-OPTIMIZE=${*:--Doptimize=fast}
+REPO=https://github.com/karlseguin/facetdb
 
-# python's <platform.system()>-<platform.machine()>, zig target, library
+if [ "${1:-}" = "--local" ]; then
+	shift
+	SRC=$(cd "${1:-$ROOT/../facetdb}" && pwd)
+	shift || true
+	OPTIMIZE=${*:--Doptimize=fast}
+	VERSION=local
+else
+	VERSION=$(<"$ROOT/FACETDB_VERSION")
+fi
+
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+sha256() {
+	if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi
+}
+
+# Leaves the platform's lib/ and include/ in $WORK/<platform>/.
+fetch() {
+	local target=$1 platform=$2 out=$WORK/$2
+	if [ "$VERSION" = local ]; then
+		(cd "$SRC" && zig build lib $OPTIMIZE -Dtarget="$target" --prefix "$out")
+		if [ -f "$out/lib/libfacetdb.so" ]; then
+			# Debug info is most of an ELF library. The symbol table stays, so
+			# profiles still name functions. (The release's already is.)
+			llvm-objcopy --strip-debug "$(readlink -f "$out/lib/libfacetdb.so")"
+		fi
+		return
+	fi
+	if [ ! -f "$WORK/SHA256SUMS" ]; then
+		curl -fsSL -o "$WORK/SHA256SUMS" "$REPO/releases/download/$VERSION/SHA256SUMS"
+	fi
+	local name=facetdb-$VERSION-$platform
+	curl -fsSL -o "$WORK/$name.tar.gz" "$REPO/releases/download/$VERSION/$name.tar.gz"
+	(cd "$WORK" && grep " $name.tar.gz\$" SHA256SUMS | sha256 -c - >/dev/null) || {
+		echo "$name.tar.gz doesn't match the release's SHA256SUMS" >&2
+		exit 1
+	}
+	tar -xzf "$WORK/$name.tar.gz" -C "$WORK"
+	mv "$WORK/$name" "$out"
+}
+
+# python's <platform.system()>-<platform.machine()>, zig target, release
+# platform, library
 ALL=(
-	"linux-x86_64 x86_64-linux-gnu libfacetdb.so"
-	"linux-aarch64 aarch64-linux-gnu libfacetdb.so"
-	"darwin-x86_64 x86_64-macos libfacetdb.dylib"
-	"darwin-arm64 aarch64-macos libfacetdb.dylib"
+	"linux-x86_64 x86_64-linux-gnu linux-x86_64 libfacetdb.so"
+	"linux-aarch64 aarch64-linux-gnu linux-aarch64 libfacetdb.so"
+	"darwin-x86_64 x86_64-macos macos-x86_64 libfacetdb.dylib"
+	"darwin-arm64 aarch64-macos macos-aarch64 libfacetdb.dylib"
 )
 
 for p in "${ALL[@]}"; do
-	read -r dir target lib <<<"$p"
+	read -r dir target platform lib <<<"$p"
 	if [ -n "${PLATFORMS:-}" ] && [[ " $PLATFORMS " != *" $dir "* ]]; then
 		continue
 	fi
-	echo "building $dir ($target)"
-	prefix=$(mktemp -d)
-	trap 'rm -rf "$prefix"' EXIT
-	(cd "$SRC" && zig build lib $OPTIMIZE -Dtarget="$target" --prefix "$prefix")
+	echo "$dir: facetdb $VERSION ($target)"
+	fetch "$target" "$platform"
 	mkdir -p "$ROOT/facetdb/lib/$dir"
-	# -L: the install has versioned symlinks to the library
-	cp -L "$prefix/lib/$lib" "$ROOT/facetdb/lib/$dir/$lib"
-	if [[ $lib == *.so ]]; then
-		# Debug info is most of an ELF library. The symbol table stays, so
-		# profiles still name functions.
-		llvm-objcopy --strip-debug "$ROOT/facetdb/lib/$dir/$lib"
-	fi
-	rm -rf "$prefix"
-	trap - EXIT
+	# -L: a local install has versioned symlinks to the library
+	cp -L "$WORK/$platform/lib/$lib" "$ROOT/facetdb/lib/$dir/$lib"
 done

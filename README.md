@@ -94,12 +94,13 @@ deleted since.
 ## Building
 
 The package loads `libfacetdb` with ctypes, so it needs no compiler and has no
-dependencies. Build the library from a facetdb checkout first (needs zig and
-`llvm-objcopy`):
+dependencies. The library comes from the facetdb release named in
+`FACETDB_VERSION`:
 
 ```sh
-scripts/build-lib            # from ../facetdb, ReleaseFast
-scripts/build-lib ~/src/facetdb -Doptimize=Debug
+scripts/build-lib                    # download FACETDB_VERSION's release (needs curl)
+scripts/build-lib --local            # build ../facetdb, ReleaseFast (needs zig and llvm-objcopy)
+scripts/build-lib --local ~/src/facetdb -Doptimize=Debug
 PLATFORMS=linux-x86_64 scripts/build-lib
 ```
 
